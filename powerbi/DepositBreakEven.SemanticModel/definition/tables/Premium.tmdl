@@ -1,0 +1,12 @@
+table 'Premium'
+
+	column 'Premium bp'
+		dataType: int64
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Premium bp]
+
+	partition 'Premium' = calculated
+		mode: import
+		source =
+				SELECTCOLUMNS(GENERATESERIES(0, 200, 10), "Premium bp", [Value])

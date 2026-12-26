@@ -1,0 +1,15 @@
+table 'Curve'
+
+	measure 'Saving at Runoff' = VAR B = SELECTEDVALUE('Balance'[Billion], 2) * 1000000000 VAR C = SELECTEDVALUE('Cut'[Cut bp], 15) / 10000 VAR P = SELECTEDVALUE('Premium'[Premium bp], 60) / 10000 VAR R = SELECTEDVALUE('Curve'[Curve Runoff %]) / 100 RETURN B * ((1 - R) * C - R * P)
+		formatString: $#,0
+
+	column 'Curve Runoff %'
+		dataType: int64
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Curve Runoff %]
+
+	partition 'Curve' = calculated
+		mode: import
+		source =
+				SELECTCOLUMNS(GENERATESERIES(0, 50, 1), "Curve Runoff %", [Value])

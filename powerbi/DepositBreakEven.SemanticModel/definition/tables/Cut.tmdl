@@ -1,0 +1,12 @@
+table 'Cut'
+
+	column 'Cut bp'
+		dataType: int64
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Cut bp]
+
+	partition 'Cut' = calculated
+		mode: import
+		source =
+				SELECTCOLUMNS(GENERATESERIES(5, 50, 5), "Cut bp", [Value])

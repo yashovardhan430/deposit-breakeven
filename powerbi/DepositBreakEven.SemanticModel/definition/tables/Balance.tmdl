@@ -1,0 +1,12 @@
+table 'Balance'
+
+	column 'Billion'
+		dataType: int64
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Billion]
+
+	partition 'Balance' = calculated
+		mode: import
+		source =
+				SELECTCOLUMNS(GENERATESERIES(1, 5, 1), "Billion", [Value])

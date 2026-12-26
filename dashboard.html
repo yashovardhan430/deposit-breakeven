@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deposit Break-Even</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 0; background: #eef2f7; color: #17263a; }
+  header { background: #12355b; color: white; padding: 18px 24px; }
+  header h1 { margin: 0; font-size: 22px; }
+  main { max-width: 1100px; margin: auto; padding: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .box { background: white; border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px #0000000f; min-width: 0; }
+  .box h2 { font-size: 16px; margin: 0 0 10px; }
+  .big { font-size: 28px; font-weight: 700; }
+  label { display: block; margin: 12px 0 4px; }
+  input { width: 100%; }
+  svg { width: 100%; height: auto; font-size: 11px; }
+  .scroll { max-height: 320px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #e3e8ef; text-align: right; }
+  th { position: sticky; top: 0; background: white; }
+  select { padding: 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Should the bank cut its deposit rate?</h1>
+  <div>Bank data shown here is SAMPLE data for practice</div>
+</header>
+<main>
+  <p>Quarter: <select id="quarter"></select></p>
+  <div class="kpis">
+    <div class="box">Average deposit cost<div class="big" id="kCost">-</div></div>
+    <div class="box">Repricing within 3 months<div class="big" id="kShare">-</div></div>
+    <div class="box">Net saving per year<div class="big" id="kNet"></div></div>
+    <div class="box">Break-even runoff<div class="big" id="kBreak"></div></div>
+  </div>
+
+  <div class="grid">
+    <div class="box">
+      <h2>Try your own numbers</h2>
+      <label>Deposits renewing: $<b id="balanceText"></b> billion</label>
+      <input type="range" id="balance" min="0.1" max="5" step="0.1" value="2">
+      <label>Rate cut: <b id="cutText"></b> basis points</label>
+      <input type="range" id="cut" min="1" max="50" value="15">
+      <label>Replacement premium: <b id="premiumText"></b> basis points</label>
+      <input type="range" id="premium" min="0" max="200" step="5" value="60">
+      <label>Money that leaves: <b id="runoffText"></b>%</label>
+      <input type="range" id="runoff" min="0" max="50" value="10">
+      <p id="answer"></p>
+    </div>
+    <div class="box"><h2>Net saving at each runoff ($ million)</h2><div id="curve"></div></div>
+  </div>
+
+  <div class="grid">
+    <div class="box"><h2>Deposit cost (blue) and Fed funds rate (orange)</h2><div id="trend"></div></div>
+    <div class="box"><h2>Banks, highest cost first</h2><div class="scroll" id="banks"></div></div>
+  </div>
+</main>
+
+<script src="data.js"></script>
+<script>
+const get = id => document.getElementById(id);
+const avg = (rows, key) => rows.reduce((sum, r) => sum + r[key], 0) / rows.length;
+const pct = v => (v * 100).toFixed(2) + "%";
+
+// draw a line chart: lines = [{color, values}], labels = x-axis text
+function lineChart(lines, labels, unit, mark) {
+  const all = lines.flatMap(l => l.values);
+  let low = Math.min(...all), high = Math.max(...all);
+  const gap = (high - low) * 0.1 || 1;
+  low -= gap; high += gap;
+  const x = i => 50 + i * 420 / (labels.length - 1);
+  const y = v => 200 - (v - low) * 185 / (high - low);
+  let s = '<svg viewBox="0 0 500 225">';
+  for (let i = 0; i <= 4; i++) {
+    const v = low + (high - low) * i / 4;
+    s += `<line x1="50" x2="470" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/>
+          <text x="44" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}${unit}</text>`;
+  }
+  if (low < 0 && high > 0) s += `<line x1="50" x2="470" y1="${y(0)}" y2="${y(0)}" stroke="#c0392b" stroke-dasharray="4"/>`;
+  const step = Math.ceil(labels.length / 6);
+  labels.forEach((t, i) => { if (i % step === 0) s += `<text x="${x(i)}" y="220" text-anchor="middle">${t}</text>`; });
+  lines.forEach(l => s += `<polyline fill="none" stroke="${l.color}" stroke-width="3"
+      points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`);
+  if (mark !== undefined) s += `<circle cx="${x(mark)}" cy="${y(lines[0].values[mark])}" r="6" fill="#12355b"/>`;
+  return s + "</svg>";
+}
+
+function updateCalculator() {
+  const [balance, cut, premium, runoff] = ["balance", "cut", "premium", "runoff"].map(id => Number(get(id).value));
+  get("balanceText").textContent = balance;
+  get("cutText").textContent = cut;
+  get("premiumText").textContent = premium;
+  get("runoffText").textContent = runoff;
+
+  // result in $ million; 1 basis point = 0.0001
+  const saving = r => balance * 1000 * ((1 - r / 100) * cut - r / 100 * premium) / 10000;
+  const net = Math.round(saving(runoff) * 100) / 100;
+  const breakEven = cut / (cut + premium) * 100;
+
+  get("kNet").textContent = (net < 0 ? "-$" : "$") + Math.abs(net).toFixed(2) + "M";
+  get("kNet").style.color = net < 0 ? "#c0392b" : "#1e8449";
+  get("kBreak").textContent = breakEven.toFixed(1) + "%";
+  get("answer").textContent = net > 0 ? "You still save money." : net < 0 ? "You lose money." : "No saving, no loss.";
+
+  const steps = [...Array(51).keys()];
+  get("curve").innerHTML = lineChart([{color: "#2b7bbb", values: steps.map(saving)}],
+                                     steps.map(r => r + "%"), "", runoff);
+}
+
+function updateData() {
+  const q = get("quarter").value;
+  const rows = DATA.filter(r => r.year + " Q" + r.quarter === q);
+  get("kCost").textContent = pct(avg(rows, "cost"));
+  get("kShare").textContent = pct(avg(rows, "repricing_share"));
+  rows.sort((a, b) => b.cost - a.cost);
+  get("banks").innerHTML = "<table><tr><th>Bank</th><th>Cost</th><th>Repricing</th><th>Peer rank</th></tr>" +
+    rows.map(r => `<tr><td>${r.rssd_id}</td><td>${pct(r.cost)}</td><td>${pct(r.repricing_share)}</td>
+                   <td>${Math.round(r.peer_rank * 100)}%</td></tr>`).join("") + "</table>";
+}
+
+["balance", "cut", "premium", "runoff"].forEach(id => get(id).addEventListener("input", updateCalculator));
+updateCalculator();
+
+if (typeof DATA === "undefined") {
+  get("trend").textContent = "Run 3_analysis.py to see the data.";
+} else {
+  const quarters = [...new Set(DATA.map(r => r.year + " Q" + r.quarter))].sort();
+  get("quarter").innerHTML = quarters.map(q => `<option>${q}</option>`).join("");
+  get("quarter").value = quarters[quarters.length - 1];
+  get("quarter").addEventListener("change", updateData);
+  const mean = key => quarters.map(q => avg(DATA.filter(r => r.year + " Q" + r.quarter === q), key) * 100);
+  get("trend").innerHTML = lineChart([{color: "#2b7bbb", values: mean("cost")},
+                                      {color: "#e67e22", values: mean("effr")}], quarters, "%");
+  updateData();
+}
+</script>
+</body>
+</html>
